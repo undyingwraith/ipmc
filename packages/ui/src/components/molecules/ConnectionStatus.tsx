@@ -1,13 +1,11 @@
 import { Badge, Divider, Drawer, IconButton, List, ListItem, ListItemIcon, ListItemText, Stack } from "@mui/material";
 import { useComputed, useSignal, useSignalEffect } from "@preact/signals-react";
-import { IIpfsService, ILogService, ILogServiceSymbol } from 'ipmc-interfaces';
+import { IIpfsService } from 'ipmc-interfaces';
 import React from "react";
-import { useService } from '../../context';
 import { useTranslation } from '../../hooks/useTranslation';
 import { Identicon } from '../atoms';
 
 export function ConnectionStatus(props: { ipfs: IIpfsService; }) {
-	const log = useService<ILogService>(ILogServiceSymbol);
 	const peers = useSignal<{ peer: string, addrs: string[]; }[]>([]);
 	const anchor = useSignal<HTMLButtonElement | undefined>(undefined);
 	const count = useComputed(() => peers.value.length);
@@ -15,18 +13,12 @@ export function ConnectionStatus(props: { ipfs: IIpfsService; }) {
 
 
 	useSignalEffect(() => {
-		const updatePeers = () => {
-			props.ipfs.peers()
-				.then(r => {
-					peers.value = r;
-				})
-				.catch(log.error);
-		};
-		const i = setInterval(updatePeers, 5000);
-		updatePeers();
+		let sym = props.ipfs.registerPeerChangeHandler((v) => {
+			peers.value = v;
+		});
 
 		return () => {
-			clearInterval(i);
+			props.ipfs.unregisterPeerChangeHandler(sym);
 		};
 	});
 

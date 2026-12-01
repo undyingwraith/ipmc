@@ -29,11 +29,6 @@ export interface IIpfsService {
 	ls(cid: string, signal?: AbortSignal): Promise<IFileInfo[]>;
 
 	/**
-	 * Lists all connected peers.
-	 */
-	peers(): Promise<{ peer: string, addrs: string[]; }[]>;
-
-	/**
 	 * Stops the node.
 	 */
 	stop(): Promise<void>;
@@ -55,4 +50,16 @@ export interface IIpfsService {
 	 * @param path (optional) path inside the cid.
 	 */
 	fetch(cid: string, path?: string): Promise<Uint8Array<ArrayBuffer>>;
+
+	/**
+	 * Registers a new event handler and returns a {@type Symbol} to unregister.
+	 * @param handler event handler to be registered.
+	 */
+	registerPeerChangeHandler(handler: (peers: { peer: string, addrs: string[]; }[]) => void): Symbol;
+
+	/**
+	 * Unregisters a event handler.
+	 * @param sym {@type Symbol} received from {@see registerPeerChangeHandler}
+	 */
+	unregisterPeerChangeHandler(sym: Symbol): void;
 }

@@ -1,8 +1,9 @@
 use ipld_core::cid::Cid;
+use libp2p::futures::stream::BoxStream;
 use libp2p::pnet::PreSharedKey;
 use rust_ipfs::builder::DefaultIpfsBuilder;
 use rust_ipfs::unixfs::Entry;
-use rust_ipfs::{Ipfs, IpfsPath, Keypair};
+use rust_ipfs::{ConnexaSwarmEvent, DhtMode, Ipfs, IpfsPath, Keypair};
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
@@ -29,7 +30,7 @@ impl IpmcNode {
 			let profile: Profile = serde_json::from_str(&data)?;
 			match profile {
 				Profile::Internal(inner) => Ok(inner),
-				Profile::Remote(_) => Err(IpmcError::InvalidProfile)
+				Profile::Remote(_) => Err(IpmcError::InvalidProfile),
 			}
 		}?;
 
@@ -52,8 +53,6 @@ impl IpmcNode {
 			.enable_tcp()
 			.enable_quic()
 			.enable_dns()
-			.enable_secure_websocket()
-			.enable_websocket()
 			.set_listening_addrs(vec![
 				format!("/ip4/0.0.0.0/tcp/{}", port)
 					.parse()
@@ -67,10 +66,10 @@ impl IpmcNode {
 					.map_err(anyhow::Error::msg)?,
 				//format!("/ip4/0.0.0.0/udp/{}/webrtc-direct", port).parse().map_err(anyhow::Error::msg)?,
 				//format!("/ip6/::/udp/{}/webrtc-direct", port).parse().map_err(anyhow::Error::msg)?,
-				format!("/ip4/0.0.0.0/tcp/{}/ws", port)
+				/*format!("/ip4/0.0.0.0/tcp/{}/ws", port)
 					.parse()
 					.map_err(anyhow::Error::msg)?,
-				format!("/ip6/::/tcp/{}/ws", port).parse().map_err(anyhow::Error::msg)?,
+				format!("/ip6/::/tcp/{}/ws", port).parse().map_err(anyhow::Error::msg)?,*/
 			])
 			.with_identify(Default::default())
 			.with_autonat()
@@ -93,7 +92,10 @@ impl IpmcNode {
 
 		// Start & bootstrap ipfs
 		let ipfs = builder.start().await?;
+		ipfs.dht_mode(DhtMode::Server).await?;
+		let _ = ipfs.enable_autorelay().await?;
 		if let Some(ref bootstrap) = profile.bootstrap {
+			let _ = ipfs.clear_bootstrap();
 			for addr in bootstrap {
 				ipfs.add_bootstrap(addr.parse().map_err(anyhow::Error::msg)?).await?;
 			}
@@ -123,7 +125,12 @@ impl IpmcNode {
 	}
 
 	pub async fn fetch(&self, cid: &str, path: &str) -> Result<Vec<u8>, IpmcError> {
-		let path = IpfsPath::from_str(&format!("{cid}{path}"))?;
+		let path = if path.starts_with("/") {
+			format!("{cid}{path}")
+		} else {
+			format!("{cid}/{path}")
+		};
+		let path = IpfsPath::from_str(&path)?;
 		let data = self.ipfs.cat_unixfs(path).await?;
 
 		Ok(data.to_vec())
@@ -162,7 +169,7 @@ impl IpmcNode {
 	}
 
 	pub async fn peers(&self) -> Result<Vec<PeerInfo>, IpmcError> {
-		let peers = self.ipfs.get_bitswap_peers().await?;
+		let peers = self.ipfs.connected().await?;
 		let mut res = Vec::new();
 		for peer in peers {
 			res.push(PeerInfo {
@@ -179,6 +186,10 @@ impl IpmcNode {
 		}
 
 		Ok(res)
+	}
+
+	pub async fn events(&self) -> Result<BoxStream<'static, ConnexaSwarmEvent>, IpmcError> {
+		Ok(self.ipfs.swarm_events().await?)
 	}
 
 	pub async fn resolve(&self, name: &str) -> Result<String, IpmcError> {

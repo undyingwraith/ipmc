@@ -1,8 +1,12 @@
 use directories::BaseDirs;
+use futures_util::StreamExt;
 use ipmc_node::{FileInfo, IpmcNode, PeerInfo};
+use rust_ipfs::ConnexaSwarmEvent;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tokio::sync::RwLock;
 use tokio::sync::oneshot;
@@ -12,6 +16,18 @@ mod profile;
 
 use crate::error::IpmcDesktopError;
 use crate::profile::Profile;
+
+#[derive(Serialize)]
+#[serde(
+	rename_all = "camelCase",
+	rename_all_fields = "camelCase",
+	tag = "event",
+	content = "data"
+)]
+enum ConnectionEvent {
+	Connected(PeerInfo),
+	Disconnected(String),
+}
 
 fn get_profile_folder(id: Option<&str>) -> PathBuf {
 	//TODO: better error handling maybe?
@@ -183,12 +199,46 @@ async fn ipfs_resolve(app: AppHandle, id: &str, ipns: &str) -> Result<String, Ip
 }
 
 #[tauri::command]
-async fn ipfs_peers(app: AppHandle, id: &str) -> Result<Vec<PeerInfo>, IpmcDesktopError> {
+async fn ipfs_events(app: AppHandle, id: &str, on_event: Channel<ConnectionEvent>) -> Result<(), IpmcDesktopError> {
 	let state = app.state::<RwLock<AppState>>();
 	let state = state.read().await;
 	if state.nodes.contains_key(id) {
 		let node = state.nodes.get(id).unwrap();
-		Ok(node.peers().await?)
+		let mut events = node.events().await?;
+		{
+			let peers = node.peers().await?;
+			for peer in peers {
+				let _ = on_event.send(ConnectionEvent::Connected(peer));
+			}
+		}
+
+		loop {
+			let ev = events.next().await;
+			if let Some(ev) = ev {
+				let mapped = match ev {
+					ConnexaSwarmEvent::ConnectionEstablished { peer_id, .. } => {
+						Some(ConnectionEvent::Connected(PeerInfo {
+							peer: peer_id.to_base58(),
+							addrs: Vec::new(),
+						}))
+					}
+					ConnexaSwarmEvent::ConnectionClosed { peer_id, .. } => {
+						Some({ ConnectionEvent::Disconnected(peer_id.to_base58()) })
+					}
+					_ => None,
+				};
+				if let Some(ev) = mapped {
+					let res = on_event.send(ev);
+					if res.is_err() {
+						break;
+					}
+				}
+			} else {
+				break;
+			}
+		}
+
+		Ok(())
 	} else {
 		Err(IpmcDesktopError::NodeNotRunning)
 	}
@@ -245,7 +295,7 @@ pub fn run() {
 			ipfs_id,
 			ipfs_is_pinned,
 			ipfs_ls,
-			ipfs_peers,
+			ipfs_events,
 			ipfs_resolve,
 			ipfs_rm_pin,
 			ipfs_stop,

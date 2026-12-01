@@ -14,6 +14,21 @@ export function createHeliaIpfs(helia: Helia<Libp2p<any>>, onClose: () => Promis
 	const ns = ipns(helia);
 	const nsl = dnsLink(helia);
 
+	let handlers = new Map<Symbol, (peers: { peer: string, addrs: string[]; }[]) => void>();
+
+	function updatePeers() {
+		let peers = helia.libp2p.getPeers().map(p => ({
+			peer: p.toString(),
+			addrs: helia.libp2p.getConnections(p).map(c => c.remoteAddr.toString()),
+		}));
+		for (let h of handlers) {
+			h[1](peers);
+		}
+	}
+
+	helia.libp2p.addEventListener('peer:connect', updatePeers);
+	helia.libp2p.addEventListener('peer:disconnect', updatePeers);
+
 	return ({
 		async ls(cid: string) {
 			const files: IFileInfo[] = [];
@@ -32,12 +47,6 @@ export function createHeliaIpfs(helia: Helia<Libp2p<any>>, onClose: () => Promis
 		async stop() {
 			await helia.stop();
 			await onClose();
-		},
-		peers() {
-			return Promise.resolve(helia.libp2p.getPeers().map(p => ({
-				peer: p.toString(),
-				addrs: helia.libp2p.getConnections(p).map(c => c.remoteAddr.toString()),
-			})));
 		},
 		id() {
 			return helia.libp2p.peerId.toString();
@@ -85,6 +94,17 @@ export function createHeliaIpfs(helia: Helia<Libp2p<any>>, onClose: () => Promis
 				data.push(buf);
 			}
 			return concat(data);
+		},
+		registerPeerChangeHandler(handler: (peers: { peer: string, addrs: string[]; }[]) => void): Symbol {
+			let sym = Symbol();
+			handlers.set(sym, handler);
+			updatePeers();
+			return sym;
+		},
+		unregisterPeerChangeHandler(sym: Symbol): void {
+			if (handlers.has(sym)) {
+				handlers.delete(sym);
+			}
 		},
 	});
 }

@@ -52,6 +52,14 @@ export class MockIpfsService implements IIpfsService {
 		throw new Error(`NotFound: '${cid}'`);
 	}
 
+	registerPeerChangeHandler(_handler: (peers: { peer: string; addrs: string[]; }[]) => void): Symbol {
+		throw new Error('Method not implemented.');
+	}
+
+	unregisterPeerChangeHandler(_sym: Symbol): void {
+		throw new Error('Method not implemented.');
+	}
+
 	public createData(entry: TEntry): string {
 		if (Array.isArray(entry.content)) {
 			const children = entry.content.map<IFileInfo>((e => ({ ...e, cid: this.createData(e), type: Array.isArray(e.content) ? 'dir' : 'file' })));

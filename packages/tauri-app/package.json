@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "tauri dev",
-		"watch": "vite",
+		"vite-dev": "vite",
 		"build": "tsc && vite build",
 		"preview": "vite preview",
 		"tauri": "tauri"

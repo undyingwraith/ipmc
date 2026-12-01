@@ -7,6 +7,24 @@ export async function createRemoteIpfs(url?: string): Promise<IIpfsService> {
 	const node = create({ url });
 	const id = (await node.id()).id.toString();
 
+	let peers: any[] = [];
+
+	let interval = setInterval(async () => {
+		let new_peers = Array.from(Map.groupBy(await node.swarm.peers(), p => p.peer.toString()).entries())
+			.map(([p, i]) => ({
+				peer: p,
+				addrs: i.map(v => v.addr.toString()),
+			}));
+		if (peers != new_peers) {
+			peers = new_peers;
+			for (let h of handlers) {
+				h[1](peers);
+			}
+		}
+	}, 5000);
+
+	let handlers = new Map<Symbol, (peers: { peer: string, addrs: string[]; }[]) => void>();
+
 	return {
 		async ls(cid: string, signal) {
 			const files: IFileInfo[] = [];
@@ -22,17 +40,11 @@ export async function createRemoteIpfs(url?: string): Promise<IIpfsService> {
 			return files;
 		},
 		stop() {
+			clearInterval(interval);
 			return Promise.resolve();
 		},
 		id() {
 			return id;
-		},
-		async peers() {
-			return Array.from(Map.groupBy(await node.swarm.peers(), p => p.peer.toString()).entries())
-				.map(([p, i]) => ({
-					peer: p,
-					addrs: i.map(v => v.addr.toString()),
-				}));
 		},
 		async resolve(name) {
 			const ipns = parseIpns(name);
@@ -65,6 +77,17 @@ export async function createRemoteIpfs(url?: string): Promise<IIpfsService> {
 				parts.push(buf);
 			}
 			return concat(parts);
-		}
+		},
+		registerPeerChangeHandler(handler: (peers: { peer: string, addrs: string[]; }[]) => void): Symbol {
+			let sym = Symbol();
+			handlers.set(sym, handler);
+			handler(peers);
+			return sym;
+		},
+		unregisterPeerChangeHandler(sym: Symbol): void {
+			if (handlers.has(sym)) {
+				handlers.delete(sym);
+			}
+		},
 	};
 }

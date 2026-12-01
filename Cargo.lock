@@ -6498,7 +6498,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "directories",
+ "futures-util",
  "ipmc-node",
+ "libp2p",
+ "rust-ipfs",
  "serde",
  "serde_json",
  "smol",

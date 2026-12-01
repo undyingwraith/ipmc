@@ -11,6 +11,9 @@ pub enum IpmcDesktopError {
 	#[error(transparent)]
 	Ipmc(#[from] ipmc_node::IpmcError),
 
+	#[error(transparent)]
+	RecvError(#[from] tokio::sync::broadcast::error::RecvError),
+
 	#[error("Node is not running")]
 	NodeNotRunning,
 
